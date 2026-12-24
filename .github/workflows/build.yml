@@ -19,14 +19,14 @@ jobs:
           echo "device=$device" >> "$GITHUB_ENV"
           set -o pipefail
           xcodebuild test -project Mail.xcodeproj -scheme Mail -destination "id=$device" -derivedDataPath build -quiet
+      # Only when it is started by hand, as time on a Mac counts tenfold
       - name: Pictures
+        if: github.event_name == 'workflow_dispatch'
         run: |
           mkdir -p shots; xcrun simctl boot "$device" || true; xcrun simctl bootstatus "$device" > /dev/null
           xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/Mail.app
           shot() { xcrun simctl launch --terminate-running-process "$device" ing.highsaber.mail "${@:2}"; sleep 12; xcrun simctl io "$device" screenshot "shots/$1.png"; }
           shot connect; shot list -sample; shot mail -sample -open
-      - uses: actions/upload-artifact@v4
-        with: { name: pictures, path: shots, retention-days: 7 }
       - name: App for sideloading
         run: |
           xcodebuild build -project Mail.xcodeproj -scheme Mail -configuration Release -destination 'generic/platform=iOS' -derivedDataPath release -quiet CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} MARKETING_VERSION=1.0.${{ github.run_number }}
@@ -34,4 +34,4 @@ jobs:
           zip -qry HighSaberMail.ipa Payload; ls -l HighSaberMail.ipa
       - name: Release
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "v1.0.${{ github.run_number }}" HighSaberMail.ipa --target "$GITHUB_SHA" --title "HighSaber Mail 1.0.${{ github.run_number }}" --notes "Open HighSaberMail.ipa on the iPhone with SideStore."
+        run: gh release create "v1.0.${{ github.run_number }}" HighSaberMail.ipa $(ls shots/*.png 2>/dev/null) --target "$GITHUB_SHA" --title "HighSaber Mail 1.0.${{ github.run_number }}" --notes "Open HighSaberMail.ipa on the iPhone with SideStore."

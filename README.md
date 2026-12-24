@@ -18,4 +18,4 @@ Instant notifications need Apple's push service, which asks for a paid Apple Dev
 
 ## Build
 
-Each push to `main` runs the tests, takes pictures and makes a release. The mailbox itself is in `cloudflare/mail` of the HighSaber repository.
+Each push to `main` runs the tests and makes a release. Started by hand under Actions, it also adds pictures of the app to the release. The mailbox itself is in `cloudflare/mail` of the HighSaber repository.
