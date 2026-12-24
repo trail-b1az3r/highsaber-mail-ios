@@ -13,7 +13,7 @@ struct MailApp: App {
                 if mailbox.isConnected { MailList() } else { ConnectView() }
             }
             .environment(mailbox)
-            .tint(.accentColor)
+            .tint(.brand)
             .preferredColorScheme(.dark)
         }
         .onChange(of: phase) { _, now in
@@ -41,4 +41,9 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
+}
+
+extension Color {
+    /// HighSaber's magenta
+    static let brand = Color(red: 1, green: 61 / 255, blue: 242 / 255)
 }

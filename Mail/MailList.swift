@@ -51,7 +51,7 @@ private struct Row: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Circle().fill(mail.seen ? Color.clear : .accentColor).frame(width: 9, height: 9).accessibilityHidden(true)
+            Circle().fill(mail.seen ? Color.clear : .brand).frame(width: 9, height: 9).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(mail.from).font(.headline).fontWeight(mail.seen ? .regular : .semibold).lineLimit(1)
