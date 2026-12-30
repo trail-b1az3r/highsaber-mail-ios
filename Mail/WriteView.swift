@@ -30,7 +30,8 @@ struct Draft: Identifiable {
         if answer == .forward { fields["with"] = "1" }
         for (name, value) in fields.sorted(by: { $0.key < $1.key }) { part("name=\"\(name)\"", Data(value.utf8)) }
         for file in files {
-            let name = file.name.replacing(/["\\\r\n]/, with: "_")
+            // One code point after the other, as Swift takes a line break of two for one character
+            let name = String(String.UnicodeScalarView(file.name.unicodeScalars.map { "\"\\\r\n".unicodeScalars.contains($0) ? "_" : $0 }))
             part("name=\"files\"; filename=\"\(name)\"\r\nContent-Type: \(file.type)", file.data)
         }
         return body + Data("--\(boundary)--\r\n".utf8)
