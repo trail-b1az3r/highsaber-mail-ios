@@ -6,6 +6,8 @@ struct MailView: View {
     @Environment(Mailbox.self) private var mailbox
     @State private var mail: Mail?
     @State private var problem: String?
+    @State private var draft: Draft?
+    @State private var showsDetails = false
 
     var body: some View {
         Group {
@@ -14,10 +16,38 @@ struct MailView: View {
             else { ProgressView() }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Delete", systemImage: "trash", role: .destructive) { Task { await mailbox.delete(id) } } }
+        .toolbar {
+            Button("Delete", systemImage: "trash", role: .destructive) { Task { await mailbox.delete(id) } }
+            Menu {
+                if mail?.folder != Folder.sent.rawValue {
+                    Button("Reply", systemImage: "arrowshape.turn.up.left") { answer(.reply) }
+                    Button("Reply to all", systemImage: "arrowshape.turn.up.left.2") { answer(.all) }
+                }
+                Button("Forward", systemImage: "arrowshape.turn.up.right") { answer(.forward) }
+                if let now = mail?.folder.flatMap(Folder.init), now != .sent {
+                    Section {
+                        ForEach([Folder.inbox, .spam, .scam].filter { $0 != now }) { to in
+                            Button(to == .inbox ? "This is fine" : to == .spam ? "This is spam" : "This is a scam", systemImage: to.symbol) { Task { await mailbox.move(id, to: to) } }
+                        }
+                    }
+                }
+            } label: { Label("Answer or sort", systemImage: "ellipsis.circle") }.disabled(mail == nil)
+        }
+        .sheet(item: $draft) { WriteView(draft: $0) }
         .task(id: id) {
             do { mail = try await mailbox.open(id) } catch is CancellationError {} catch { problem = error.localizedDescription }
         }
+    }
+
+    private func answer(_ how: Draft.Answer) {
+        Task { do { draft = try await mailbox.start(how, to: id) } catch { mailbox.problem = error.localizedDescription } }
+    }
+
+    /// Why the mail was sorted out, or what the iPhone's model warns of
+    private func warnings(_ mail: Mail) -> [String] {
+        let sorted = mail.folder == Folder.scam.rawValue || mail.folder == Folder.spam.rawValue ? mail.signs ?? [] : []
+        if sorted.isEmpty, let said = mailbox.judged[mail.id], said.kind == .scam { return [said.why.isEmpty ? "This looks like a scam." : said.why] }
+        return sorted
     }
 
     private func content(_ mail: Mail) -> some View {
@@ -27,7 +57,15 @@ struct MailView: View {
                 Text(mail.name.isEmpty ? mail.sender : "\(mail.name) (\(mail.sender))").font(.subheadline).textSelection(.enabled)
                 Text(mail.date, format: .dateTime).font(.subheadline).foregroundStyle(.secondary)
                 if let problem = mailbox.problem { Text(problem).foregroundStyle(.red) }
-                if !mail.files.isEmpty {
+                let warnings = warnings(mail)
+                if !warnings.isEmpty {
+                    DisclosureGroup(isExpanded: $showsDetails) {
+                        ForEach(warnings, id: \.self) { Text($0).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2) }
+                    } label: { Label(mail.folder == Folder.spam.rawValue ? "Looks like spam" : "Looks like a scam. Don't open links or answer", systemImage: "exclamationmark.shield").font(.subheadline.bold()).foregroundStyle(.red).multilineTextAlignment(.leading) }
+                }
+                if let kept = mail.kept, !kept.isEmpty {
+                    ScrollView(.horizontal) { HStack(spacing: 10) { ForEach(kept) { KeptFile(file: $0) } } }
+                } else if !mail.files.isEmpty {
                     Label(mail.files.joined(separator: ", "), systemImage: "paperclip").font(.subheadline)
                     if mail.whole { Link("Open on the web page to get the files", destination: Server.site.appending(path: "mail/\(mail.id)")).font(.subheadline) }
                     else { Text("The files are in your other inbox.").font(.subheadline).foregroundStyle(.secondary) }
@@ -40,6 +78,44 @@ struct MailView: View {
                 Page(html: mail.html).ignoresSafeArea(edges: .bottom)
             }
         }
+    }
+}
+
+/// A file of a mail: a small picture, or its name. It can be saved or passed on once it is loaded.
+private struct KeptFile: View {
+    let file: Mail.Kept
+    @Environment(Mailbox.self) private var mailbox
+    @State private var place: URL?
+    @State private var picture: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let place { ShareLink(item: place) { label } } else { Button { Task { await load() } } label: { label } }
+        }
+        .accessibilityLabel(place == nil ? "Load \(file.name)" : "Share \(file.name)")
+        .task { if file.picture && file.size < 4_000_000 { await load() } }
+    }
+
+    @ViewBuilder private var label: some View {
+        if let picture { Image(uiImage: picture).resizable().scaledToFill().frame(width: 84, height: 84).clipShape(.rect(cornerRadius: 8)) }
+        else {
+            Label(failed ? "\(file.name) couldn't be loaded" : "\(file.name), \(file.size.formatted(.byteCount(style: .file)))", systemImage: place == nil ? "arrow.down.circle" : "square.and.arrow.up")
+                .font(.subheadline).lineLimit(1).frame(minHeight: 44)
+        }
+    }
+
+    private func load() async {
+        do {
+            let data = try await mailbox.file(file.token)
+            // Its name comes from outside, so it may not lead to another folder
+            let folder = FileManager.default.temporaryDirectory.appending(path: file.token), name = file.name.replacing(/[\/\\:]/, with: "_")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let to = folder.appending(path: ["", ".", ".."].contains(name) ? "file" : name)
+            try data.write(to: to)
+            if file.picture { picture = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 252, height: 252)) ?? UIImage(data: data) }
+            (place, failed) = (to, false)
+        } catch is CancellationError {} catch { failed = true }
     }
 }
 
