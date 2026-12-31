@@ -29,5 +29,24 @@ struct MailTests {
         #expect(many.map(\.content.title) == ["8 new mails"])
     }
 
+    @Test func theModelsAnswerIsRead() {
+        #expect(Judge.kind(in: "Scam.") == .scam)
+        for odd in ["I can't help with that", "personal or scam", "", "This is a long answer that only happens to have the word scam in it"] { #expect(Judge.kind(in: odd) == nil) }
+        #expect(Judgement(kind: .scam, summary: "", why: "", sure: true).points == (9, 0))
+        #expect(Judgement(kind: .advertising, summary: "", why: "", sure: false).points == (0, 7))
+        #expect(Judgement(kind: .account, summary: "", why: "", sure: true).points == (0, 0))
+        #expect(Judge.plain("<head><style>b { x }</style></head><p>Hi&nbsp;you</p>\n<b>there</b>") == "Hi you there")
+    }
+
+    @Test func aDraftBecomesAForm() {
+        var draft = Draft(about: 4, answer: .forward, to: "a@b.c", subject: "Fwd: é", text: "Hi")
+        draft.files = [.init(name: "a\"\r\nX: y.png", type: "image/png", data: Data([1, 2]))]
+        let form = String(decoding: draft.form(boundary: "x"), as: UTF8.self)
+        #expect(form.hasPrefix("--x\r\nContent-Disposition: form-data; name=\"about\"\r\n\r\n4\r\n--x"))
+        #expect(form.contains("name=\"subject\"\r\n\r\nFwd: é\r\n"))
+        #expect(form.contains("filename=\"a___X: y.png\"\r\nContent-Type: image/png\r\n\r\n\u{1}\u{2}\r\n--x--"))
+        #expect(form.contains("name=\"with\""))
+    }
+
     @Test func aMailCanNotLoadAnything() { #expect(Page.whole("<b>x</b>").contains("default-src 'none'")) }
 }

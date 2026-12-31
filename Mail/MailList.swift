@@ -6,6 +6,7 @@ struct MailList: View {
     @Environment(\.scenePhase) private var phase
     @State private var asks = false
     @State private var silent = false
+    @State private var draft: Draft?
 
     var body: some View {
         @Bindable var mailbox = mailbox
@@ -17,8 +18,8 @@ struct MailList: View {
                         if let settings = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(settings) }
                     }
                 }
-                ForEach(mailbox.mails) { mail in
-                    NavigationLink(value: mail.id) { Row(mail: mail) }
+                ForEach(mailbox.shown) { mail in
+                    NavigationLink(value: mail.id) { Row(mail: mail, judged: mailbox.judged[mail.id]) }
                         .swipeActions { Button("Delete", role: .destructive) { Task { await mailbox.delete(mail.id) } } }
                 }
                 if mailbox.more {
@@ -28,16 +29,34 @@ struct MailList: View {
             .listStyle(.plain)
             .overlay {
                 if !mailbox.loaded && mailbox.problem == nil { ProgressView() }
-                else if mailbox.loaded && mailbox.mails.isEmpty { ContentUnavailableView("No mails yet", systemImage: "envelope.open", description: Text("New ones show up here.")) }
+                else if mailbox.loaded && mailbox.shown.isEmpty && !mailbox.more {
+                    if let only = mailbox.only { ContentUnavailableView("No mails of this kind", systemImage: only.symbol, description: Text("Choose All kinds to see the others.")) }
+                    else { ContentUnavailableView("No mails here", systemImage: mailbox.folder.symbol, description: Text(mailbox.folder == .inbox ? "New ones show up here." : "")) }
+                }
             }
             .refreshable { await mailbox.refresh() }
-            .navigationTitle("Mails")
+            .navigationTitle(mailbox.only?.name ?? mailbox.folder.name)
             .navigationDestination(for: Int.self) { MailView(id: $0) }
             .toolbar {
+                Button("New mail", systemImage: "square.and.pencil") { draft = Draft() }
                 Menu {
+                    Picker("Folder", selection: $mailbox.folder) { ForEach(Folder.allCases) { Label($0.name, systemImage: $0.symbol).tag($0) } }
+                    if mailbox.folder == .inbox {
+                        if let problem = Judge.problem { Section(problem) {} }
+                        else {
+                            Picker("Kind", selection: $mailbox.only) {
+                                Label("All kinds", systemImage: "tray.full").tag(Kind?.none)
+                                ForEach(Kind.allCases) { Label($0.name, systemImage: $0.symbol).tag(Kind?.some($0)) }
+                            }
+                        }
+                    }
                     Section(mailbox.address) { Button("Disconnect this iPhone", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { asks = true } }
                 } label: { Label("Mailbox", systemImage: "ellipsis.circle") }
             }
+            #if DEBUG
+            .onAppear { if CommandLine.arguments.contains("-write") { draft = Draft(to: "player@example.com", subject: "Your map", text: "Hi!") } }
+            #endif
+            .sheet(item: $draft) { WriteView(draft: $0) }
             .confirmationDialog("Disconnect this iPhone?", isPresented: $asks, titleVisibility: .visible) {
                 Button("Disconnect", role: .destructive) { Task { await mailbox.disconnect() } }
             } message: { Text("Your mails stay in the mailbox. You can sign in again at any time.") }
@@ -48,6 +67,7 @@ struct MailList: View {
 
 private struct Row: View {
     let mail: MailRow
+    let judged: Judgement?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -59,7 +79,9 @@ private struct Row: View {
                     Text(mail.date, format: Calendar.current.isDateInToday(mail.date) ? .dateTime.hour().minute() : .dateTime.day().month()).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Text(mail.title).font(.subheadline).lineLimit(1)
-                if !mail.start.isEmpty { Text(mail.start).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                if let judged, judged.kind == .scam { Label("Looks like a scam", systemImage: judged.kind.symbol).font(.subheadline.bold()).foregroundStyle(.red) }
+                if let judged, !judged.summary.isEmpty { Text(judged.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                else if !mail.start.isEmpty { Text(mail.start).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
             }
         }
         .accessibilityElement(children: .combine)

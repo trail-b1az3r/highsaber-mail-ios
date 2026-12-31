@@ -23,7 +23,18 @@ enum Checker {
 
     static func check() async {
         guard let key = KeyStore.read(), let last = told, let page = try? await Server(key: key).list(after: last), !page.mails.isEmpty else { return }
-        for note in notes(for: page.mails) {
+        // What is a scam or advertising doesn't ring. There is little time in the background, so only a few are read
+        var quiet: Set<Int> = []
+        if Judge.problem == nil {
+            var known = Judged.read()
+            for row in page.mails.prefix(3) where known[row.id] == nil {
+                guard let mail = try? await Server(key: key).look(at: row.id), let said = await Judge.judge(mail) else { continue }
+                known[row.id] = said
+                if let now = try? await Server(key: key).judged(row.id, said), now != Folder.inbox.rawValue { quiet.insert(row.id) }
+            }
+            Judged.keep(known)
+        }
+        for note in notes(for: page.mails.filter { !quiet.contains($0.id) }) {
             try? await UNUserNotificationCenter.current().add(note)
         }
         remember(page.mails)
@@ -31,6 +42,7 @@ enum Checker {
 
     /// One for each mail, oldest first. With many, one that counts them.
     static func notes(for mails: [MailRow]) -> [UNNotificationRequest] {
+        if mails.isEmpty { return [] }
         guard mails.count <= 5 else {
             let content = UNMutableNotificationContent()
             content.title = "\(mails.count) new mails"
