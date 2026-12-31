@@ -38,6 +38,15 @@ struct MailTests {
         #expect(Judge.plain("<head><style>b { x }</style></head><p>Hi&nbsp;you</p>\n<b>there</b>") == "Hi you there")
     }
 
+    @Test func aMailThatIsFineLosesItsWarning() throws {
+        let scam = Judgement(kind: .scam, summary: "Asks to confirm an address", why: "It has a link", sure: true)
+        #expect(scam.cleared == Judgement(kind: .account, summary: "Asks to confirm an address", why: "", sure: false))
+        let news = Judgement(kind: .newsletter, summary: "", why: "", sure: true)
+        #expect(news.cleared == news)
+        #expect(try JSONDecoder().decode(Verdict.self, from: Data(#"{"folder":"inbox","fine":true}"#.utf8)).fine == true)
+        #expect(try JSONDecoder().decode(Verdict.self, from: Data(#"{"folder":"inbox"}"#.utf8)).fine == nil)
+    }
+
     @Test func aDraftBecomesAForm() {
         var draft = Draft(about: 4, answer: .forward, to: "a@b.c", subject: "Fwd: é", text: "Hi")
         draft.files = [.init(name: "a\"\r\nX: y.png", type: "image/png", data: Data([1, 2]))]

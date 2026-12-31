@@ -29,8 +29,9 @@ enum Checker {
             var known = Judged.read()
             for row in page.mails.prefix(3) where known[row.id] == nil {
                 guard let mail = try? await Server(key: key).look(at: row.id), let said = await Judge.judge(mail) else { continue }
-                known[row.id] = said
-                if let now = try? await Server(key: key).judged(row.id, said), now != Folder.inbox.rawValue { quiet.insert(row.id) }
+                let now = try? await Server(key: key).judged(row.id, said)
+                known[row.id] = now?.fine == true ? said.cleared : said
+                if let now, now.folder != Folder.inbox.rawValue { quiet.insert(row.id) }
             }
             Judged.keep(known)
         }
