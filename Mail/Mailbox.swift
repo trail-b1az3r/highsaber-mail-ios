@@ -106,8 +106,15 @@ final class Mailbox {
             judged[next] = said
             Judged.keep(judged)
             // The mailbox has rules of its own, and decides from both
-            if let now = try? await server.judged(next, said), now != Folder.inbox.rawValue, folder == .inbox { mails.removeAll { $0.id == next } }
+            guard let now = try? await server.judged(next, said) else { continue }
+            if now.fine == true { clear(next) }
+            if now.folder != Folder.inbox.rawValue, folder == .inbox { mails.removeAll { $0.id == next } }
         }
+    }
+    /// Takes the warning off a mail
+    private func clear(_ id: Int) {
+        judged[id] = judged[id]?.cleared
+        Judged.keep(judged)
     }
     /// The model didn't want to say anything about these
     @ObservationIgnored private var failed: Set<Int> = []
@@ -131,6 +138,7 @@ final class Mailbox {
 
     func move(_ id: Int, to folder: Folder) async {
         await work { _ in
+            if folder == .inbox { self.clear(id) }
             self.mails.removeAll { $0.id == id }
             self.opened.removeAll { $0 == id }
         } with: { try await $0.move(id, to: folder) }

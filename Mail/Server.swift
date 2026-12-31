@@ -68,6 +68,13 @@ struct Mail: Codable {
     var date: Date { Date(timeIntervalSince1970: at / 1000) }
 }
 
+/// What the mailbox decides from its own rules and the model's word.
+struct Verdict: Codable {
+    let folder: String
+    // Mailboxes from before don't say it
+    var fine: Bool?
+}
+
 /// What stands in an answer before anything is written.
 struct AnswerStart: Codable {
     let to: String
@@ -109,12 +116,10 @@ struct Server {
     func look(at id: Int) async throws -> Mail { try await ask("mails/\(id)", query: [.init(name: "look", value: "1")]) }
     func start(of answer: Draft.Answer, to id: Int) async throws -> AnswerStart { try await ask("mails/\(id)/answer", query: [.init(name: "kind", value: answer.rawValue)]) }
     func move(_ id: Int, to folder: Folder) async throws { let _: Nothing = try await ask("mails/\(id)/move", method: "POST", body: JSONEncoder().encode(["to": folder.rawValue])) }
-    /// Tells the mailbox what the iPhone's model thinks. The answer is the folder the mail is in now.
-    func judged(_ id: Int, _ said: Judgement) async throws -> String {
+    /// Tells the mailbox what the iPhone's model thinks. The answer is the folder the mail is in now, and whether nothing speaks against it.
+    func judged(_ id: Int, _ said: Judgement) async throws -> Verdict {
         struct What: Encodable { let why: String, scam: Int, spam: Int }
-        struct Now: Decodable { let folder: String }
-        let now: Now = try await ask("mails/\(id)/judge", method: "POST", body: JSONEncoder().encode(What(why: said.why, scam: said.points.scam, spam: said.points.spam)))
-        return now.folder
+        return try await ask("mails/\(id)/judge", method: "POST", body: JSONEncoder().encode(What(why: said.why, scam: said.points.scam, spam: said.points.spam)))
     }
     func send(_ draft: Draft) async throws {
         let boundary = "mail-" + UUID().uuidString
